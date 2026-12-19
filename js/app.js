@@ -4,6 +4,7 @@ import { t, lang, setLang, icon, esc, on, onSubmit, setRefresh, setReshell, setG
 import { dashboard, planning, reservations, contracts, S } from './views-ops.js';
 import { fleet, clients, maintenance, fines, S2 } from './views-assets.js';
 import { invoices, payments, settings, S3 } from './views-money.js';
+import { portalHTML, setPortalRedraw } from './portal.js';
 
 const ROUTES = { tableau: dashboard, planning, reservations, contrats: contracts, flotte: fleet, clients, entretien: maintenance, amendes: fines, factures: invoices, paiements: payments, parametres: settings };
 const NAV = [['nav.g1'], ['tableau', 'grid', 'nav.dashboard'], ['planning', 'calendar', 'nav.planning'], ['reservations', 'book', 'nav.reservations'], ['contrats', 'file', 'nav.contracts'],
@@ -15,7 +16,11 @@ const route = () => { const h = location.hash.slice(1), ok = allowed(); return o
 /* actions that need a specific right */
 const GUARD = { 'pay-new': 'r.pay', 'pay-save': 'r.pay', 'car-new': 'r.fleet', 'car-edit': 'r.fleet', 'car-save': 'r.fleet', 'car-maint': 'r.fleet', 'res-cancel': 'r.delete', 'mt-del': 'r.delete', 'client-black': 'r.delete',
   'inv-new': 'factures', 'inv-save': 'factures', 'inv-export': 'r.finance', 'fine-bill': 'r.pay', 'client-bill': 'r.pay', 'res-bill': 'r.pay' };
-setGuard(name => !GUARD[name] || can(GUARD[name]));
+Object.assign(GUARD, { 'res-confirm': 'reservations', 'res-refuse': 'reservations' });
+const PUBLIC = ['lang', 'close-modal', 'print', 'inv-open', 'login-pick', 'login', 'confirm-yes'];
+const portal = () => { const h = location.hash.slice(1); return h === 'portail' || h === 'espace-pro' ? h : ''; };
+/* visitors of a portal can only run portal actions; staff actions need the right role */
+setGuard(name => (portal() || !me ? name.startsWith('p-') || PUBLIC.includes(name) : !GUARD[name] || can(GUARD[name])));
 const MARK = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 19 9 7l3.500 6 2.500-3.500L21.500 19"/></svg>`;
 const langSwitch = () => `<div class="lang" role="group" aria-label="Langue"><button class="${lang === 'fr' ? 'on' : ''}" data-action="lang" data-l="fr">FR</button><button class="${lang === 'ar' ? 'on' : ''}" data-action="lang" data-l="ar">ع</button></div>`;
 
@@ -32,7 +37,8 @@ function login(pick) {
     <div class="login-main"><div class="login-box"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:22px"><h2>${t('auth.title')}</h2>${langSwitch()}</div><p class="muted" style="margin:0 0 8px">${t('auth.pick')}</p>
       ${users.map(x => `<button class="user-pick ${x.id === pick ? 'on' : ''}" data-action="login-pick" data-id="${x.id}"><span class="avatar">${esc(initials(x.name))}</span><span><b>${esc(x.name)}</b><small>${t('role.' + x.role)}</small></span>${icon('right', 'flip')}</button>`).join('')}
       ${u ? `<form data-submit="login" novalidate><input type="hidden" name="id" value="${u.id}"><div class="pin"><input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="PIN" aria-label="PIN ${esc(u.name)}"><button class="btn primary" style="height:46px">${icon('lock')}${t('auth.enter')}</button></div></form>` : ''}
-      <p class="note" style="margin-top:18px">${t('auth.demo')}</p></div></div></div>`;
+      <p class="note" style="margin-top:18px">${t('auth.demo')}</p>
+      <p class="muted small" style="margin:22px 0 8px">${t('portal.entry')}</p><div class="portal-links"><a href="#portail">${icon('globe')}<span><b>${t('portal.b2c')}</b><small>${t('portal.b2cShort')}</small></span></a><a href="#espace-pro">${icon('building')}<span><b>${t('portal.b2b')}</b><small>${t('portal.b2bShort')}</small></span></a></div></div></div></div>`;
   document.querySelector('.pin input')?.focus();
 }
 on('login-pick', d => login(d.id));
@@ -41,6 +47,8 @@ on('user-menu', () => confirmBox(t('auth.switchAsk', { n: me.name }), t('auth.sw
 
 function shell() {
   applyTheme();
+  document.body.classList.remove('nav-open');
+  if (portal()) { const y = scrollY; document.getElementById('app').innerHTML = portalHTML(portal()); document.title = db.settings.name; scrollTo(0, y); return; }
   if (!me) return login();
   document.getElementById('app').innerHTML = `<div class="shell">
     <aside class="side"><div class="brand"><span class="brand-mark">${logoImg() || MARK}</span><span><b>${esc(db.settings.name)}</b><span>${t('brand.sub')}</span></span></div>
@@ -51,23 +59,40 @@ function shell() {
       ${langSwitch()}
       <button class="user-chip" data-action="user-menu" aria-label="${t('auth.switch')}"><span class="avatar">${esc(initials(me.name))}</span><span><b>${esc(me.name)}</b><small>${t('role.' + me.role)}</small></span></button>
       ${can('reservations') ? `<button class="btn primary" data-action="res-new" aria-label="${t('act.newRes')}">${icon('plus')}<span>${t('act.newRes')}</span></button>` : ''}</header>
-      <main class="view" id="view"></main></div></div>`;
-  view();
+      <main class="view" id="view"></main></div>
+    <nav class="tabbar" aria-label="${t('nav.main')}">${[['tableau', 'grid', 'nav.home'], ['planning', 'calendar', 'nav.planning']].filter(x => can(x[0])).map(x => `<a href="#${x[0]}" data-tab="${x[0]}">${icon(x[1])}<span>${t(x[2])}</span></a>`).join('')}
+      ${can('reservations') ? `<button class="fab" data-action="res-new" aria-label="${t('act.newRes')}">${icon('plus')}</button><a href="#reservations" data-tab="reservations">${icon('book')}<span>${t('nav.reservations')}</span></a>` : ''}<button data-action="nav-open">${icon('menu')}<span>${t('nav.more')}</span></button></nav></div>`;
+  view(true);
 }
-function view() {
-  document.getElementById('view').innerHTML = ROUTES[route()].render();
+function countUp(root) {
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  root.querySelectorAll('.kpi b').forEach(b => { const el = b.querySelector('.num') || b, m = el.textContent.match(/^([\d\s\u202f\u00a0]*\d)(.*)$/); if (!m) return;
+    const end = +m[1].replace(/\D/g, ''), tail = m[2], t0 = performance.now(), nf = new Intl.NumberFormat('fr-FR'); if (!end) return;
+    const step = now => { const p = Math.min(1, (now - t0) / 700), e = 1 - Math.pow(1 - p, 3); el.textContent = nf.format(Math.round(end * e)) + tail; if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step); });
+}
+function view(enter) {
+  const v = document.getElementById('view');
+  if (!enter) v.classList.remove('enter');
+  v.innerHTML = ROUTES[route()].render();
+  if (enter) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); countUp(v); const bar = document.getElementById('progress'); bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run'); }
+  document.querySelectorAll('.tabbar [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === route()));
   document.getElementById('nav').innerHTML = navHTML();
   const tab = document.querySelector('.set-nav .on'); if (tab && innerWidth < 900) tab.parentElement.scrollLeft = tab.offsetLeft - 40;
   document.title = `${t(NAV.find(n => n[0] === route())[2])} — ${db.settings.name}`;
 }
 setReshell(() => shell());
+setPortalRedraw(() => shell());
 setRefresh(() => { const g = document.querySelector('.gantt-wrap'), x = g?.scrollLeft; view(); if (g) document.querySelector('.gantt-wrap').scrollLeft = x; });
 
 on('lang', d => { setLang(d.l); shell(); });
 on('nav-open', () => document.body.classList.add('nav-open'));
 on('nav-close', () => document.body.classList.remove('nav-open'));
-on('tab', d => { const s = states.find(x => d.key in x); s[d.key] = d.val; view(); });
-addEventListener('hashchange', () => { if (!me) return; document.body.classList.remove('nav-open'); closeModal(true); view(); scrollTo(0, 0); });
+on('tab', d => { const s = states.find(x => d.key in x); s[d.key] = d.val; view(); document.getElementById('view').classList.remove('enter'); });
+let wasPortal = portal();
+addEventListener('hashchange', () => { closeModal(true); if (portal() || wasPortal || !me) { wasPortal = portal(); shell(); scrollTo(0, 0); return; } document.body.classList.remove('nav-open'); view(true); scrollTo(0, 0); });
+/* keyboard: Ctrl/⌘ K or / focuses search, N starts a reservation */
+document.addEventListener('keydown', e => { if (!me || portal()) return; const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName); if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) { e.preventDefault(); document.getElementById('gsearch')?.focus(); } else if (e.key.toLowerCase() === 'n' && !typing && !e.ctrlKey && !e.metaKey && !document.querySelector('.overlay') && can('reservations')) { e.preventDefault(); run('res-new', {}); } });
 
 /* list filters re-draw only the list, so the keyboard focus stays in the field */
 document.addEventListener('input', e => {

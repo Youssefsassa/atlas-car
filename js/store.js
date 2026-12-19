@@ -55,6 +55,7 @@ function migrate() {
   if (!db.users) db.users = [
     { id: 'u1', name: 'Amine Berrada', role: 'owner', pin: '0000', active: true }, { id: 'u2', name: 'Sara Lahlou', role: 'manager', pin: '0000', active: true },
     { id: 'u3', name: 'Hamid Ouali', role: 'agent', pin: '0000', active: true }, { id: 'u4', name: 'Khadija Amrani', role: 'accountant', pin: '0000', active: true }];
+  db.clients.forEach(c => { if (c.type === 'company' && !c.portalCode) c.portalCode = '1234'; });
 }
 
 /* ---------- signed-in user and permissions ---------- */
@@ -131,7 +132,7 @@ export function invTotals(i) {
 }
 export const clientBalance = id => db.invoices.filter(i => i.clientId === id).reduce((s, i) => s + invTotals(i).balance, 0);
 export const uninvoiced = id => db.reservations.filter(r => r.clientId === id && !r.invoiceId && (r.status === 'done' || r.status === 'active'));
-export const fineMatch = (carId, date) => db.reservations.find(r => r.carId === carId && r.status !== 'cancelled' && r.start <= date && date <= r.end && (r.status !== 'confirmed'));
+export const fineMatch = (carId, date) => db.reservations.find(r => r.carId === carId && r.status !== 'cancelled' && r.start <= date && date <= r.end && r.status !== 'confirmed' && r.status !== 'pending');
 
 /* ---------- alerts ---------- */
 export function alerts() {
@@ -246,6 +247,7 @@ function seed() {
   M(5, -12, 'wash', 80, 'Lavage Express'); M(3, -75, 'insurance', 4200, 'Assurance annuelle'); M(11, -50, 'repair', 1850, 'Carrosserie Hay Hassani', 'Pare-chocs arrière'); M(13, -8, 'wash', 80, 'Lavage Express'); M(7, -100, 'oil', 900, 'Garage Atlas Auto');
   const F = (ci, d, type, amount, place, status) => { const r = fineMatch(cars[ci].id, D(d)); db.fines.push({ id: uid(), carId: cars[ci].id, date: D(d), type, amount, place, status, resId: r?.id || null }); };
   F(2, -4, 'speed', 300, 'Autoroute A3, Bouznika', 'todo'); F(7, -3, 'parking', 150, 'Bd Anfa, Casablanca', 'todo'); F(5, -5, 'speed', 500, 'RN9, Tahanaout', 'billed'); F(0, -60, 'light', 400, 'Av. Hassan II, Rabat', 'paid');
+  migrate();
   log('log.seed');
   save();
 }

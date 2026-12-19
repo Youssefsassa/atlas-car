@@ -56,6 +56,7 @@ const I = {
   phone: '<path d="M5 3.500h3.500l1.500 4.500-2 1.500a12 12 0 0 0 6.500 6.500l1.500-2 4.500 1.500V19a2 2 0 0 1-2 2A16 16 0 0 1 3 5.500a2 2 0 0 1 2-2z"/>',
   wa: '<path d="M20.500 11.500a8.500 8.500 0 0 1-12.700 7.400L3.500 20.500l1.600-4.300a8.500 8.500 0 1 1 15.400-4.700z"/><path d="M9.300 8.200c-.300 2.300 2.300 5.800 5.700 6.300l1-1.500-1.800-1-.700.800c-.900-.400-1.700-1.200-2.100-2.100l.800-.700-1-1.800z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.500a8 8 0 0 1 16 0"/>', lock: '<rect x="4.500" y="10.500" width="15" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/>', logout: '<path d="M15 4.500h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>', trash: '<path d="M4 7h16M9 7V4.500h6V7M6.500 7l1 13h9l1-13"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5M4.500 20.500h15"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.200 3 14.800 0 18M12 3c-3 3.200-3 14.800 0 18"/>', bolt: '<path d="M13 2.500 5 13.500h6l-1 8 8-11h-6z"/>',
   mountain: '<path d="M2.500 19.500 9 7l3.500 6 2.500-3.500 6.500 10z"/>',
 };
 export const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
@@ -63,7 +64,7 @@ export const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" 
 /* ---------- small components ---------- */
 export const plate = c => `<span class="plate" title="${esc(plateText(c))}"><span>${esc(c.plate.n)}</span><span>${esc(c.plate.l)}</span><span>${esc(c.plate.r)}</span></span>`;
 export const badge = (label, color = '') => `<span class="badge ${color}">${esc(label)}</span>`;
-const RES_COLOR = { confirmed: 'blue', active: 'green', done: '', cancelled: 'red', late: 'red' };
+const RES_COLOR = { pending: 'amber', confirmed: 'blue', active: 'green', done: '', cancelled: 'red', late: 'red' };
 export const resBadge = (r, late) => badge(t('st.' + (late ? 'late' : r.status)), RES_COLOR[late ? 'late' : r.status]);
 const INV_COLOR = { paid: 'green', partial: 'amber', unpaid: 'blue', overdue: 'red' };
 export const invBadge = s => badge(t('inv.' + s), INV_COLOR[s]);
@@ -140,7 +141,7 @@ export function confirmBox(text, yes, fn, danger) {
   on('confirm-yes', () => { closeModal(); fn(); });
 }
 export function toast(msg) {
-  const el = document.createElement('div'); el.className = 'toast'; el.innerHTML = icon('check') + esc(msg);
+  const el = document.createElement('div'); el.className = 'toast'; el.innerHTML = icon('check', 'draw') + esc(msg);
   document.getElementById('toasts').append(el); setTimeout(() => el.remove(), 2800);
 }
 export function printDoc() {

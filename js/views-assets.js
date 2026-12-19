@@ -129,6 +129,7 @@ function clientForm(k) {
       { name: 'contact', label: t('cl.contact'), cls: 'only-c' }, { name: 'ice', label: 'ICE', cls: 'only-c' }, { name: 'rc', label: 'RC', cls: 'only-c' }, { name: 'idf', label: 'IF', cls: 'only-c' },
       { name: 'terms', label: t('cl.terms') + ` (${t('days')})`, type: 'number', cls: 'only-c' }, { name: 'credit', label: t('cl.credit') + ' (DH)', type: 'number', cls: 'only-c' },
       { name: 'discount', label: t('cl.discount') + ' (%)', type: 'number' }, { name: 'drivers', label: t('cl.drivers'), cls: 'only-c' },
+      { name: 'portalCode', label: t('portal.code'), cls: 'only-c' },
       { name: 'monthly', label: t('cl.billMonthly'), type: 'checkbox', cls: 'only-c' },
       { name: 'note', label: t('note'), type: 'textarea', span: true },
     ], v) });
@@ -139,7 +140,7 @@ on('client-new', () => clientForm()); on('client-edit', d => { closeModal(); cli
 onSubmit('client-save', (v, f) => {
   if (!valid(f)) return;
   const co = v.type === 'company';
-  const data = { type: v.type, name: v.name, phone: v.phone, email: v.email, city: v.city, lang: v.lang, note: v.note, discount: v.discount, ...(co ? { contact: v.contact, ice: v.ice, rc: v.rc, idf: v.idf, terms: v.terms, credit: v.credit, monthly: v.monthly, drivers: v.drivers.split(',').map(s => s.trim()).filter(Boolean) } : { nat: v.nat, cin: v.cin, permis: v.permis, permisExp: v.permisExp, terms: 0 }) };
+  const data = { type: v.type, name: v.name, phone: v.phone, email: v.email, city: v.city, lang: v.lang, note: v.note, discount: v.discount, ...(co ? { contact: v.contact, ice: v.ice, rc: v.rc, idf: v.idf, terms: v.terms, credit: v.credit, monthly: v.monthly, portalCode: v.portalCode || '1234', drivers: v.drivers.split(',').map(s => s.trim()).filter(Boolean) } : { nat: v.nat, cin: v.cin, permis: v.permis, permisExp: v.permisExp, terms: 0 }) };
   let k = client(v.id);
   if (k) Object.assign(k, data); else { k = { id: uid(), since: todayISO(), ...data }; db.clients.unshift(k); }
   log(v.id ? 'log.clEdit' : 'log.clNew', k.name); save(); closeModal();

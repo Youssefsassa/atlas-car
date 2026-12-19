@@ -37,7 +37,7 @@ on('inv-open', d => {
   const k = client(i.clientId), tt = invTotals(i), s = db.settings, D = x => x.split('-').reverse().join('/'), pays = db.payments.filter(p => p.invoiceId === i.id);
   const wa = k.phone ? waLink(k, 'invoice', { invoice: i.number, total: num(tt.ttc), balance: num(tt.balance), due: D(i.due) }) : '';
   openModal({ size: 'lg', title: `${t('invoice')} ${esc(i.number)}`, sub: invBadge(tt.status),
-    foot: `${tt.balance > 0.5 && wa ? waBtn(wa, t('inv.remind')) : ''}<button class="btn" data-action="print">${icon('print')}${t('print')}</button>${tt.balance > 0.5 && can('r.pay') ? `<button class="btn primary" data-action="pay-new" data-id="${i.id}">${icon('wallet')}${t('pay.collect')}</button>` : ''}`,
+    foot: `${tt.balance > 0.5 && wa && me ? waBtn(wa, t('inv.remind')) : ''}<button class="btn" data-action="print">${icon('print')}${t('print')}</button>${tt.balance > 0.5 && can('r.pay') ? `<button class="btn primary" data-action="pay-new" data-id="${i.id}">${icon('wallet')}${t('pay.collect')}</button>` : ''}`,
     body: `<div class="doc" dir="ltr"><div class="doc-head"><div>${logoImg()}<h2>${esc(s.name)}</h2><p>${esc(s.address)}</p><p>${esc(s.phone)} · ${esc(s.email)}</p></div><div style="text-align:right"><h3>Facture</h3><p><b>${esc(i.number)}</b></p><p>Date : ${D(i.date)}</p><p>Échéance : ${D(i.due)}</p></div></div>
     <div class="doc-parties"><div class="doc-box"><h4>Facturé à</h4><p><b>${esc(k.name)}</b></p>${k.type === 'company' ? `<p>ICE : ${esc(k.ice)}</p><p>RC : ${esc(k.rc)} · IF : ${esc(k.idf)}</p>` : `<p>CIN / Passeport : ${esc(k.cin)}</p>`}<p>${esc(k.city)} · ${esc(k.phone)}</p></div>
       <div class="doc-box"><h4>Émetteur</h4><p><b>${esc(s.legal)}</b></p><p>ICE : ${esc(s.ice)}</p><p>RC : ${esc(s.rc)} · IF : ${esc(s.idf)}</p><p>Patente : ${esc(s.patente)}</p></div></div>
@@ -82,7 +82,8 @@ export const payments = {
 on('pay-more', () => { S3.payLimit += 60; refresh(); });
 
 /* ================= settings: everything the agency can personalize ================= */
-const TABS = [['agency', 'building'], ['look', 'grid'], ['pricing', 'wallet'], ['docs', 'file'], ['wa', 'wa'], ['team', 'users'], ['data', 'gear']];
+const TABS = [['agency', 'building'], ['look', 'grid'], ['pricing', 'wallet'], ['docs', 'file'], ['wa', 'wa'], ['team', 'users'], ['portals', 'globe'], ['data', 'gear']];
+const link = h => location.origin + location.pathname + '#' + h;
 const COLORS = ['#2546DB', '#0B8463', '#B4232A', '#C2410C', '#6B46C8', '#0E7490', '#111827'];
 const WA_KEYS = ['confirm', 'pickup', 'back', 'invoice', 'thanks'];
 const card = (title, body, sub = '') => `<section class="card"><div class="card-h"><h2>${title}</h2></div><div class="card-b">${sub ? `<p class="muted" style="margin:0 0 14px">${sub}</p>` : ''}${body}</div></section>`;
@@ -105,6 +106,9 @@ const PANES = {
   team: s => card(t('team.users'), `${db.users.map(u => `<div class="list-row"><span class="who"><span class="avatar">${esc(initials(u.name))}</span><span><b>${esc(u.name)}${u.id === me?.id ? ` <span class="tag">${t('team.you')}</span>` : ''}</b><small>${t('role.' + u.role)}${u.active ? '' : ' · ' + t('team.off')}</small></span></span><button class="btn sm" data-action="user-edit" data-id="${u.id}">${t('edit')}</button></div>`).join('')}<button class="btn sm" style="margin-top:10px" data-action="user-edit">${icon('plus')}${t('team.add')}</button>`, t('team.usersHint'))
     + `<div style="height:16px"></div><form data-submit="set-perms" novalidate>${card(t('team.perms'), `<div class="table-wrap"><table class="perm"><thead><tr><th></th>${ROLES.map(r => `<th>${t('role.' + r)}</th>`).join('')}</tr></thead><tbody>
       <tr class="grp"><td colspan="5">${t('team.modules')}</td></tr>${MODULES.map(m => permRow(m, t('nav.' + NAVKEY[m]))).join('')}<tr class="grp"><td colspan="5">${t('team.rights')}</td></tr>${RIGHTS.map(r => permRow(r, t('perm.' + r))).join('')}</tbody></table></div>` + saveRow.replace('{save}', t('save')), t('team.permsHint'))}</form>`,
+  portals: s => card(t('portal.b2c'), `<div class="link-row"><code>${esc(link('portail'))}</code><button class="btn sm" data-action="copy" data-v="${esc(link('portail'))}">${t('copy')}</button><a class="btn sm primary" href="#portail">${t('open')}</a></div>`, t('portal.b2cHint'))
+    + `<div style="height:16px"></div>` + card(t('portal.b2b'), `<div class="link-row"><code>${esc(link('espace-pro'))}</code><button class="btn sm" data-action="copy" data-v="${esc(link('espace-pro'))}">${t('copy')}</button><a class="btn sm primary" href="#espace-pro">${t('open')}</a></div>
+      <div style="margin-top:14px">${db.clients.filter(c => c.type === 'company').map(c => `<div class="list-row"><span>${esc(c.name)}</span><span class="muted">${t('portal.code')} <b class="num" style="color:var(--ink)">${esc(c.portalCode || '—')}</b></span></div>`).join('')}</div>`, t('portal.b2bHint')),
   data: s => card(t('set.log'), db.log.slice(0, 15).map(l => `<div class="list-row"><span>${t(l.k)} <span class="muted">${esc(l.d)}</span></span><span class="muted small num">${esc(l.u || '')} · ${new Date(l.at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></div>`).join(''))
     + `<div style="height:16px"></div>` + card(t('set.backup'), `<div class="wa-row"><button class="btn" data-action="db-export">${icon('down')}${t('set.export')}</button><label class="btn">${icon('upload')}${t('set.import')}<input type="file" id="db-file" accept="application/json,.json" hidden></label></div>`, t('set.backupHint'))
     + `<div style="height:16px"></div>` + card(t('set.demo'), `<button class="btn danger" data-action="demo-reset">${t('set.reset')}</button>`, t('set.demoText')),
@@ -150,5 +154,6 @@ onSubmit('user-save', (v, f) => {
   if (u) Object.assign(u, { name: v.name, role: v.role, pin: v.pin, active: v.active }); else db.users.push({ id: uid(), name: v.name, role: v.role, pin: v.pin, active: v.active });
   closeModal(); done('log.user');
 });
+on('copy', d => { navigator.clipboard?.writeText(d.v).then(() => toast(t('copied')), () => toast(d.v)); });
 on('db-export', () => { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], { type: 'application/json' })); a.download = `atlas-car-sauvegarde-${todayISO()}.json`; a.click(); toast(t('set.exported')); } catch (e) { toast(t('inv.exportFail')); } });
 on('demo-reset', () => confirmBox(t('set.resetAsk'), t('set.reset'), () => { reset(); applyTheme(); reshell(); toast(t('set.resetDone')); }, true));

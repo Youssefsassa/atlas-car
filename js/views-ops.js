@@ -1,6 +1,6 @@
 // Daily operations: dashboard, planning, reservations, departures/returns, contracts.
 import { db, save, log, ref, todayISO, addDays, diffDays, parse, car, client, inv, carName, plateText, resDays, resExtras, resTotal, resFees, resLines, isLate, isAvailable, carStatus,
-  createReservation, createInvoice, addPayment, invTotals, alerts, can } from './store.js';
+  createReservation, createInvoice, addPayment, invTotals, alerts, can, me } from './store.js';
 import { waLink, waBtn, waIcon, logoImg, arrow, t, L, lang, esc, money, num, fdate, fshort, icon, plate, badge, resBadge, invBadge, who, table, on, onSubmit, run, refresh, openModal, closeModal, confirmBox, toast, fields, valid, saveBar, money2 } from './ui.js';
 
 export const S = { resTab: 'all', resQ: '', resLimit: 40, planStart: addDays(todayISO(), -3), ctrQ: '' };
@@ -23,6 +23,11 @@ export const dashboard = {
     const cash = db.payments.filter(p => p.date.startsWith(month)).reduce((s, p) => s + p.amount, 0);
     const unpaid = db.invoices.reduce((s, i) => s + invTotals(i).balance, 0);
     const held = R.filter(r => r.deposit?.state === 'held').reduce((s, r) => s + r.deposit.amount, 0);
+    const pend = R.filter(r => r.status === 'pending').sort(byStart);
+    const pendCard = !pend.length || !can('reservations') ? '' : `<section class="card pend"><div class="card-h"><h2>${t('dash.requests')}</h2>${badge(pend.length, 'amber')}<span class="muted small">${t('dash.requestsSub')}</span></div><div class="card-b">${pend.map(r => `<div class="move"><span class="dir" style="background:var(--saffron-soft);color:#8A5A00">${icon('globe')}</span>
+        <button class="grow" style="text-align:start" data-action="res-open" data-id="${r.id}"><b>${esc(client(r.clientId)?.name)} — ${esc(carName(car(r.carId)))}</b><span class="muted small">${fshort(r.start)} ${arrow()} ${fshort(r.end)} · ${num(resTotal(r))} DH · ${esc(r.ref)}</span></button>
+        <button class="btn sm" data-action="res-refuse" data-id="${r.id}">${t('act.refuse')}</button><button class="btn sm primary" data-action="res-confirm" data-id="${r.id}">${t('act.confirm')}</button></div>`).join('')}</div></section>`;
+    const quick = [can('reservations') && ['res-new', 'plus', 'act.newRes'], can('clients') && ['client-new', 'users', 'cl.new'], can('entretien') && ['mt-new', 'wrench', 'mt.add'], can('amendes') && ['fine-new', 'alert', 'fine.add']].filter(Boolean);
     const al = alerts().filter(a => a.kind !== 'inv' || can('r.finance')), fin = can('r.finance');
     const months = [...Array(6)].map((_, k) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (5 - k)); const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; return { key, v: db.invoices.filter(i => i.date.startsWith(key)).reduce((s, i) => s + invTotals(i).ttc, 0) }; });
     const max = Math.max(1, ...months.map(m => m.v));
@@ -31,8 +36,9 @@ export const dashboard = {
         <button class="grow" style="text-align:start" data-action="res-open" data-id="${r.id}"><b>${esc(carName(c))} ${plate(c)}</b><span class="muted small">${esc(client(r.clientId)?.name)} · ${late ? t('dash.lateBy', { n: diffDays(r.end, T) }) : esc(r.pickup || '')}</span></button>
         ${waIcon(waLink(client(r.clientId), kind === 'in' ? 'back' : 'pickup', resCtx(r)), client(r.clientId).name)}
         <button class="btn sm ${kind === 'in' ? 'ok' : 'primary'}" data-action="${kind === 'in' ? 'checkin' : 'checkout'}" data-id="${r.id}">${t(kind === 'in' ? 'act.checkin' : 'act.checkout')}</button></div>`; };
-    return `<div class="page-head"><div><h1>${t('dash.title')}</h1><p>${fdate(T, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div></div>
-    <div class="board">
+    return `<div class="page-head"><div><h1>${t('dash.title')}</h1><p>${t('dash.hello', { n: esc(me.name.split(' ')[0]) })} · ${fdate(T, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
+      <div class="actions quick">${quick.map((q, i) => `<button class="btn ${i ? '' : 'primary'}" data-action="${q[0]}">${icon(q[1])}${t(q[2])}</button>`).join('')}</div></div>
+    ${pendCard}<div class="board">
       <section class="card"><div class="card-h"><h2>${t('dash.departures')}</h2>${badge(deps.length, 'blue')}</div><div class="card-b">${deps.map(r => move(r, 'out')).join('') || `<p class="muted" style="margin:6px 0">${t('dash.noDep')}</p>`}</div></section>
       <section class="card"><div class="card-h"><h2>${t('dash.returns')}</h2>${badge(rets.length, 'green')}</div><div class="card-b">${rets.map(r => move(r, 'in')).join('') || `<p class="muted" style="margin:6px 0">${t('dash.noRet')}</p>`}</div></section>
     </div>
@@ -62,14 +68,14 @@ export const planning = {
       const bars = db.reservations.filter(r => r.carId === c.id && r.status !== 'cancelled' && r.start < end && r.end >= s0).map(r => {
         const a = Math.max(1, diffDays(s0, r.start) * 2 + 2), b = Math.min(DAYS * 2 + 1, diffDays(s0, r.end) * 2 + 2);
         if (b <= a) return '';
-        return `<button class="g-bar ${isLate(r) ? 'late' : r.status}" style="grid-column:${a}/${b}" data-action="res-open" data-id="${r.id}" title="${esc(client(r.clientId)?.name)} · ${fshort(r.start)} ${arrow()} ${fshort(r.end)}">${esc(client(r.clientId)?.name)}</button>`; }).join('');
+        return `<button class="g-bar ${isLate(r) ? 'late' : r.status}" data-tip="${fshort(r.start)} ${arrow()} ${fshort(r.end)}" style="grid-column:${a}/${b}" data-action="res-open" data-id="${r.id}" title="${esc(client(r.clientId)?.name)} · ${fshort(r.start)} ${arrow()} ${fshort(r.end)}">${esc(client(r.clientId)?.name)}</button>`; }).join('');
       const maint = c.state === 'maintenance' ? `<div class="g-bar maint" style="grid-column:${Math.max(1, diffDays(s0, T) * 2 + 1)}/span 6">${t('car.maintenance')}</div>` : '';
       return `<div class="g-row"><button class="g-car" style="text-align:start" data-action="car-open" data-id="${c.id}"><b>${esc(carName(c))}</b>${plate(c)}</button><div class="g-track">${days.map((d, k) => `<button class="g-cell ${we(d) ? 'we' : ''} ${d === T ? 'today' : ''}" style="grid-column:${k * 2 + 1}/span 2" data-action="res-new" data-car="${c.id}" data-date="${d}" aria-label="${t('act.newRes')} ${esc(carName(c))} ${d}"></button>`).join('')}${bars}${maint}</div></div>`;
     }).join('');
     return `<div class="page-head"><div><h1>${t('nav.planning')}</h1><p>${t('plan.sub')}</p></div>
       <div class="actions"><button class="btn" data-action="plan-move" data-n="-7" aria-label="${t('plan.prev')}">${icon('left', 'flip')}</button><button class="btn" data-action="plan-move" data-n="0">${t('plan.today')}</button><button class="btn" data-action="plan-move" data-n="7" aria-label="${t('plan.next')}">${icon('right', 'flip')}</button></div></div>
       <div class="card"><div class="gantt-wrap"><div class="gantt" style="--days:${DAYS}">${head}${rows}</div></div></div>
-      <div class="legend"><span><i style="background:var(--blue)"></i>${t('st.confirmed')}</span><span><i style="background:var(--green)"></i>${t('st.active')}</span><span><i style="background:var(--red)"></i>${t('st.late')}</span><span><i style="background:#CBD2E0"></i>${t('st.done')}</span><span><i style="background:#F3DDA8"></i>${t('car.maintenance')}</span></div>`;
+      <div class="legend"><span><i style="background:#fff;outline:1.5px dashed var(--saffron)"></i>${t('st.pending')}</span><span><i style="background:var(--blue)"></i>${t('st.confirmed')}</span><span><i style="background:var(--green)"></i>${t('st.active')}</span><span><i style="background:var(--red)"></i>${t('st.late')}</span><span><i style="background:#CBD2E0"></i>${t('st.done')}</span><span><i style="background:#F3DDA8"></i>${t('car.maintenance')}</span></div>`;
   },
 };
 on('plan-move', d => { S.planStart = +d.n ? addDays(S.planStart, +d.n) : addDays(todayISO(), -3); refresh(); });
@@ -80,7 +86,7 @@ export const reservations = {
   render() {
     const n = s => db.reservations.filter(r => s === 'all' || (s === 'late' ? isLate(r) : r.status === s)).length;
     return `<div class="page-head"><div><h1>${t('nav.reservations')}</h1><p>${t('res.sub')}</p></div><div class="actions"><button class="btn primary" data-action="res-new">${icon('plus')}${t('act.newRes')}</button></div></div>
-    <div class="toolbar"><div class="tabs">${['all', 'confirmed', 'active', 'late', 'done', 'cancelled'].map(s => `<button class="${S.resTab === s ? 'on' : ''}" data-action="tab" data-key="resTab" data-val="${s}">${t(s === 'all' ? 'all' : 'st.' + s)}<i>${n(s)}</i></button>`).join('')}</div>
+    <div class="toolbar"><div class="tabs">${['all', 'pending', 'confirmed', 'active', 'late', 'done', 'cancelled'].map(s => `<button class="${S.resTab === s ? 'on' : ''}" data-action="tab" data-key="resTab" data-val="${s}">${t(s === 'all' ? 'all' : 'st.' + s)}<i>${n(s)}</i></button>`).join('')}</div>
       <input class="filter" type="search" data-f="resQ" value="${esc(S.resQ)}" placeholder="${t('res.search')}" aria-label="${t('res.search')}"></div>
     <div class="card" id="list">${this.list()}</div>`;
   },
@@ -166,12 +172,13 @@ onSubmit('res-save', (v, f) => {
 export function openRes(id) {
   const r = db.reservations.find(x => x.id === id); if (!r) return;
   const c = car(r.carId), k = client(r.clientId), i = r.invoiceId && inv(r.invoiceId), tt = i && invTotals(i), late = isLate(r);
-  const stepI = { confirmed: 0, active: 1, done: 2 }[r.status];
+  const stepI = { pending: -1, confirmed: 0, active: 1, done: 2 }[r.status];
   const steps = r.status === 'cancelled' ? `<div class="steps"><div class="cancel">${t('st.cancelled')}</div></div>` : `<div class="steps">${['confirmed', 'active', 'done'].map((s, n) => `<div class="${n <= stepI ? 'on' : ''}">${t('step.' + s)}</div>`).join('')}</div>`;
   const dep = r.deposit?.amount ? `${money(r.deposit.amount)} · ${t('pay.' + r.deposit.method)} · ${t('dep.' + r.deposit.state)}` : t('none');
   const ctx = resCtx(r), W = (key, label) => waBtn(waLink(k, key, ctx), label, 'sm');
   const waRow = !k.phone ? '' : `<div class="sec"><h3>${t('wa.title')}</h3><div class="wa-row">${r.status === 'confirmed' ? W('confirm', t('wa.confirm')) + W('pickup', t('wa.pickup')) : ''}${r.status === 'active' ? W('back', t('wa.back')) : ''}${r.status === 'done' ? W('thanks', t('wa.thanks')) : ''}${waBtn(waLink(k, '_'), t('wa.free'), 'sm')}</div><p class="muted small" style="margin:8px 0 0">${t('wa.hint', { l: t(k.lang === 'ar' ? 'lang.ar' : 'lang.fr') })}</p></div>`;
   const foot = [
+    r.status === 'pending' && `<button class="btn danger" data-action="res-refuse" data-id="${r.id}">${t('act.refuse')}</button><button class="btn" data-action="res-edit" data-id="${r.id}">${t('edit')}</button><button class="btn primary" data-action="res-confirm" data-id="${r.id}">${icon('check')}${t('act.confirm')}</button>`,
     r.status === 'confirmed' && `<button class="btn danger" data-action="res-cancel" data-id="${r.id}">${t('act.cancelRes')}</button><button class="btn" data-action="res-edit" data-id="${r.id}">${t('edit')}</button><button class="btn primary" data-action="checkout" data-id="${r.id}">${icon('out')}${t('act.checkout')}</button>`,
     r.status === 'active' && `<button class="btn" data-action="contract" data-id="${r.id}">${icon('file')}${t('contract')}</button><button class="btn ok" data-action="checkin" data-id="${r.id}">${icon('in')}${t('act.checkin')}</button>`,
     r.status === 'done' && `<button class="btn" data-action="contract" data-id="${r.id}">${icon('file')}${t('contract')}</button>${i ? `<button class="btn primary" data-action="inv-open" data-id="${i.id}">${icon('receipt')}${t('invoice')}</button>` : ''}`,
@@ -195,6 +202,8 @@ export function openRes(id) {
       ${r.note ? `<div style="grid-column:1/-1"><span>${t('note')}</span><b>${esc(r.note)}</b></div>` : ''}${r.in?.note ? `<div style="grid-column:1/-1"><span>${t('ci.state')}</span><b>${esc(r.in.note)}</b></div>` : ''}</div></div>` });
 }
 on('res-open', d => openRes(d.id));
+on('res-confirm', d => { const r = db.reservations.find(x => x.id === d.id); if (!isAvailable(r.carId, r.start, r.end, r.id)) return toast(t('res.errTaken')); r.status = 'confirmed'; log('log.resConfirm', r.ref); save(); closeModal(true); refresh(); toast(t('res.confirmed')); openRes(r.id); });
+on('res-refuse', d => confirmBox(t('res.refuseAsk'), t('act.refuse'), () => { const r = db.reservations.find(x => x.id === d.id); r.status = 'cancelled'; log('log.resCancel', r.ref); save(); closeModal(true); refresh(); toast(t('res.cancelled')); }, true));
 on('res-cancel', d => confirmBox(t('res.cancelAsk'), t('act.cancelRes'), () => { const r = db.reservations.find(x => x.id === d.id); r.status = 'cancelled'; log('log.resCancel', r.ref); save(); closeModal(true); refresh(); toast(t('res.cancelled')); }, true));
 on('res-bill', d => { const r = db.reservations.find(x => x.id === d.id); const i = createInvoice({ clientId: r.clientId, lines: resLines(r), resIds: [r.id] }); log('log.invNew', i.number); save(); closeModal(true); refresh(); run('inv-open', { id: i.id }); });
 

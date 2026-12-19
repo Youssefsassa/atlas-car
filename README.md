@@ -23,6 +23,17 @@ Application web pour une agence de location au Maroc (B2C et B2B), en **françai
 | Comptes et rôles | Gérant, responsable d'agence, agent de comptoir, comptable ; droits modifiables rôle par rôle |
 | Paramètres | Logo, couleur, langue, options et tarifs, lieux de remise, numérotation, conditions du contrat, modèles de messages, sauvegarde |
 
+## Portails clients
+
+| Portail | Lien | Pour qui |
+|---|---|---|
+| Réservation en ligne | `…/#portail` | Particuliers : dates, voitures disponibles, demande de réservation, suivi |
+| Espace entreprise | `…/#espace-pro` | Sociétés clientes : locations, factures, solde, demande de véhicule (code d'accès de démonstration : `1234`) |
+
+Les demandes arrivent dans le tableau de bord de l'agence, qui les confirme ou les refuse.
+
+> Dans cette version sans serveur, portail et back-office partagent les données du même navigateur : une demande faite sur un téléphone n'apparaît pas sur un autre appareil.
+
 ## Comptes de démonstration
 
 Quatre comptes sont créés (un par rôle). Le code PIN de chacun est `0000`.
