@@ -1,13 +1,16 @@
 // Daily operations: dashboard, planning, reservations, departures/returns, contracts.
 import { db, save, log, ref, todayISO, addDays, diffDays, parse, car, client, inv, carName, plateText, resDays, resExtras, resTotal, resFees, resLines, isLate, isAvailable, carStatus,
-  createReservation, createInvoice, addPayment, invTotals, alerts } from './store.js';
-import { arrow, t, L, lang, esc, money, num, fdate, fshort, icon, plate, badge, resBadge, invBadge, who, table, on, onSubmit, run, refresh, openModal, closeModal, confirmBox, toast, fields, valid, saveBar, money2 } from './ui.js';
+  createReservation, createInvoice, addPayment, invTotals, alerts, can } from './store.js';
+import { waLink, waBtn, waIcon, logoImg, arrow, t, L, lang, esc, money, num, fdate, fshort, icon, plate, badge, resBadge, invBadge, who, table, on, onSubmit, run, refresh, openModal, closeModal, confirmBox, toast, fields, valid, saveBar, money2 } from './ui.js';
 
 export const S = { resTab: 'all', resQ: '', resLimit: 40, planStart: addDays(todayISO(), -3), ctrQ: '' };
 const byStart = (a, b) => a.start < b.start ? -1 : 1;
 const FUEL = () => [8, 7, 6, 5, 4, 3, 2, 1, 0].map(n => [n, n === 8 ? t('fuel.full') : n === 0 ? t('fuel.empty') : `${n}/8`]);
 export const METHODS = () => ['cash', 'card', 'cheque', 'transfer'].map(m => [m, t('pay.' + m)]);
 const SOURCES = ['phone', 'walkin', 'whatsapp', 'web', 'partner'];
+
+const dmy = x => x.split('-').reverse().join('/');
+export const resCtx = r => ({ ref: r.ref, car: carName(car(r.carId)), start: dmy(r.start), end: dmy(r.end), total: num(resTotal(r)), pickup: r.pickup || 'Agence' });
 
 /* ================= dashboard ================= */
 export const dashboard = {
@@ -20,12 +23,13 @@ export const dashboard = {
     const cash = db.payments.filter(p => p.date.startsWith(month)).reduce((s, p) => s + p.amount, 0);
     const unpaid = db.invoices.reduce((s, i) => s + invTotals(i).balance, 0);
     const held = R.filter(r => r.deposit?.state === 'held').reduce((s, r) => s + r.deposit.amount, 0);
-    const al = alerts();
+    const al = alerts().filter(a => a.kind !== 'inv' || can('r.finance')), fin = can('r.finance');
     const months = [...Array(6)].map((_, k) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (5 - k)); const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; return { key, v: db.invoices.filter(i => i.date.startsWith(key)).reduce((s, i) => s + invTotals(i).ttc, 0) }; });
     const max = Math.max(1, ...months.map(m => m.v));
     const move = (r, kind) => { const c = car(r.carId), late = kind === 'in' && r.end < T;
       return `<div class="move"><span class="dir ${kind === 'in' ? (late ? 'late' : 'in') : ''}">${icon(kind === 'in' ? 'in' : 'out')}</span>
         <button class="grow" style="text-align:start" data-action="res-open" data-id="${r.id}"><b>${esc(carName(c))} ${plate(c)}</b><span class="muted small">${esc(client(r.clientId)?.name)} · ${late ? t('dash.lateBy', { n: diffDays(r.end, T) }) : esc(r.pickup || '')}</span></button>
+        ${waIcon(waLink(client(r.clientId), kind === 'in' ? 'back' : 'pickup', resCtx(r)), client(r.clientId).name)}
         <button class="btn sm ${kind === 'in' ? 'ok' : 'primary'}" data-action="${kind === 'in' ? 'checkin' : 'checkout'}" data-id="${r.id}">${t(kind === 'in' ? 'act.checkin' : 'act.checkout')}</button></div>`; };
     return `<div class="page-head"><div><h1>${t('dash.title')}</h1><p>${fdate(T, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div></div>
     <div class="board">
@@ -34,12 +38,12 @@ export const dashboard = {
     </div>
     <div class="kpis">
       <div class="kpi"><span>${t('dash.occupancy')}</span><b>${Math.round(rented / db.cars.length * 100)} %</b><small>${t('dash.carsOut', { a: rented, b: db.cars.length })}</small></div>
-      <div class="kpi"><span>${t('dash.cashMonth')}</span><b>${money(cash)}</b><small>${fdate(T, { month: 'long', year: 'numeric' })}</small></div>
-      <div class="kpi"><span>${t('dash.unpaid')}</span><b class="${unpaid ? 'red' : ''}">${money(unpaid)}</b><small>${t('dash.unpaidSub', { n: db.invoices.filter(i => invTotals(i).balance > 0.5).length })}</small></div>
+      ${fin ? `<div class="kpi"><span>${t('dash.cashMonth')}</span><b>${money(cash)}</b><small>${fdate(T, { month: 'long', year: 'numeric' })}</small></div>
+      <div class="kpi"><span>${t('dash.unpaid')}</span><b class="${unpaid ? 'red' : ''}">${money(unpaid)}</b><small>${t('dash.unpaidSub', { n: db.invoices.filter(i => invTotals(i).balance > 0.5).length })}</small></div>` : `<div class="kpi"><span>${t('dash.free')}</span><b>${db.cars.filter(c => carStatus(c) === 'available').length}</b><small>${t('dash.freeSub')}</small></div><div class="kpi"><span>${t('dash.upcoming')}</span><b>${R.filter(r => r.status === 'confirmed').length}</b><small>${t('st.confirmed')}</small></div>`}
       <div class="kpi"><span>${t('dash.deposits')}</span><b>${money(held)}</b><small>${t('dash.depositsSub')}</small></div>
     </div>
-    <div class="grid g-main">
-      <section class="card"><div class="card-h"><h2>${t('dash.revenue')}</h2><a class="more" href="#factures">${t('nav.invoices')}</a></div><div class="card-b"><div class="bars">${months.map((m, k) => `<div class="bar ${k === 5 ? 'now' : ''}"><i style="height:${Math.round(m.v / max * 100)}%"><span>${num(m.v / 1000)}k</span></i><small>${fdate(m.key + '-01', { month: 'short' })}</small></div>`).join('')}</div></div></section>
+    <div class="grid ${fin ? 'g-main' : ''}">
+      ${fin ? `<section class="card"><div class="card-h"><h2>${t('dash.revenue')}</h2><a class="more" href="#factures">${t('nav.invoices')}</a></div><div class="card-b"><div class="bars">${months.map((m, k) => `<div class="bar ${k === 5 ? 'now' : ''}"><i style="height:${Math.round(m.v / max * 100)}%"><span>${num(m.v / 1000)}k</span></i><small>${fdate(m.key + '-01', { month: 'short' })}</small></div>`).join('')}</div></div></section>` : ''}
       <section class="card"><div class="card-h"><h2>${t('dash.alerts')}</h2>${badge(al.length, al.length ? 'amber' : '')}</div><div class="card-b">${al.slice(0, 7).map(alertRow).join('') || `<p class="muted">${t('dash.noAlerts')}</p>`}</div></section>
     </div>`;
   },
@@ -125,7 +129,7 @@ function resForm(r, preset = {}) {
       { html: `<div class="checks">${db.settings.extras.map(x => `<label class="check"><input type="checkbox" name="${x.id}" data-group="extras" ${v.extras.includes(x.id) ? 'checked' : ''}><span>${esc(L(x))}</span><small>${num(x.price)} DH${x.per === 'day' ? t('perDay') : ''}</small></label>`).join('')}</div>` },
       { name: 'depositAmount', label: t('res.deposit') + ' (DH)', type: 'number' }, { name: 'depositMethod', label: t('res.depositMethod'), type: 'select', options: METHODS() },
       { type: 'section', label: t('res.secMore') },
-      { name: 'pickup', label: t('res.pickup') }, { name: 'source', label: t('res.source'), type: 'select', options: SOURCES.map(s => [s, t('src.' + s)]) },
+      { name: 'pickup', label: t('res.pickup'), attrs: 'list="pickups"' }, { html: `<datalist id="pickups">${db.settings.pickups.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` }, { name: 'source', label: t('res.source'), type: 'select', options: SOURCES.map(s => [s, t('src.' + s)]) },
       { name: 'driver', label: t('res.driver') }, { name: 'note', label: t('note') },
       { html: `<div class="note red" id="res-warn" hidden></div><div class="summary" id="res-sum"></div>` },
     ], v) });
@@ -140,6 +144,7 @@ function resForm(r, preset = {}) {
     w.hidden = !k?.blacklist; if (k?.blacklist) w.textContent = t('res.blackWarn') + ' ' + (k.note || '');
     f.querySelector('#res-sum').innerHTML = summary(read());
   };
+  if (!can('r.discount')) { g('discount').readOnly = true; g('rate').readOnly = true; }
   f.addEventListener('input', sync); f.addEventListener('change', sync); sync();
 }
 on('res-new', d => resForm(null, d));
@@ -164,7 +169,8 @@ export function openRes(id) {
   const stepI = { confirmed: 0, active: 1, done: 2 }[r.status];
   const steps = r.status === 'cancelled' ? `<div class="steps"><div class="cancel">${t('st.cancelled')}</div></div>` : `<div class="steps">${['confirmed', 'active', 'done'].map((s, n) => `<div class="${n <= stepI ? 'on' : ''}">${t('step.' + s)}</div>`).join('')}</div>`;
   const dep = r.deposit?.amount ? `${money(r.deposit.amount)} · ${t('pay.' + r.deposit.method)} · ${t('dep.' + r.deposit.state)}` : t('none');
-  const wa = k.phone ? `https://wa.me/${k.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Bonjour ${k.contact || k.name}, votre réservation ${r.ref} chez ${db.settings.name} est confirmée : ${carName(c)}, du ${fdate(r.start)} au ${fdate(r.end)}. Total : ${num(resTotal(r))} DH.`)}` : '';
+  const ctx = resCtx(r), W = (key, label) => waBtn(waLink(k, key, ctx), label, 'sm');
+  const waRow = !k.phone ? '' : `<div class="sec"><h3>${t('wa.title')}</h3><div class="wa-row">${r.status === 'confirmed' ? W('confirm', t('wa.confirm')) + W('pickup', t('wa.pickup')) : ''}${r.status === 'active' ? W('back', t('wa.back')) : ''}${r.status === 'done' ? W('thanks', t('wa.thanks')) : ''}${waBtn(waLink(k, '_'), t('wa.free'), 'sm')}</div><p class="muted small" style="margin:8px 0 0">${t('wa.hint', { l: t(k.lang === 'ar' ? 'lang.ar' : 'lang.fr') })}</p></div>`;
   const foot = [
     r.status === 'confirmed' && `<button class="btn danger" data-action="res-cancel" data-id="${r.id}">${t('act.cancelRes')}</button><button class="btn" data-action="res-edit" data-id="${r.id}">${t('edit')}</button><button class="btn primary" data-action="checkout" data-id="${r.id}">${icon('out')}${t('act.checkout')}</button>`,
     r.status === 'active' && `<button class="btn" data-action="contract" data-id="${r.id}">${icon('file')}${t('contract')}</button><button class="btn ok" data-action="checkin" data-id="${r.id}">${icon('in')}${t('act.checkin')}</button>`,
@@ -172,8 +178,9 @@ export function openRes(id) {
   ].filter(Boolean).join('');
   openModal({ size: 'sheet', title: r.ref, sub: `${resBadge(r, late)} ${late ? `<span class="small" style="color:var(--red)">${t('dash.lateBy', { n: diffDays(r.end, todayISO()) })}</span>` : ''}`, foot,
     body: `<div class="hero-res"><div><span>${t('res.start')}</span><b>${fdate(r.start, { day: 'numeric', month: 'short' })}</b><span>${esc(r.pickup || '')}</span></div><div class="mid"><b>${resDays(r)}</b>${t('days')}</div><div><span>${t('res.end')}</span><b>${fdate(r.end, { day: 'numeric', month: 'short' })}</b><span>${parse(r.end).getFullYear()}</span></div></div>${steps}
-    <div class="sec"><div class="list-row"><button data-action="client-open" data-id="${k.id}" style="text-align:start">${who(k)}</button>${wa ? `<a class="btn sm" href="${wa}" target="_blank" rel="noopener">${icon('chat')}WhatsApp</a>` : ''}</div>
+    <div class="sec"><div class="list-row"><button data-action="client-open" data-id="${k.id}" style="text-align:start">${who(k)}</button>${k.phone ? `<a class="btn sm" href="tel:${esc(k.phone.replace(/\s/g, ''))}">${icon('phone')}${t('call')}</a>` : ''}</div>
       <button class="list-row" data-action="car-open" data-id="${c.id}"><span><b style="font-weight:500">${esc(carName(c))}</b> <span class="muted small">${c.year} · ${t('fuel.' + c.fuel)} · ${t('gear.' + c.gear)}</span></span>${plate(c)}</button></div>
+    ${waRow}
     <div class="sec"><h3>${t('res.secPrice')}</h3>
       <div class="list-row"><span>${t('nDays', { n: resDays(r) })} × ${num(r.rate)} DH</span>${money(resDays(r) * r.rate)}</div>
       ${r.extras.map(x => `<div class="list-row"><span>${esc(L(x))}</span>${money(x.per === 'day' ? x.price * resDays(r) : x.price)}</div>`).join('')}
@@ -202,8 +209,8 @@ on('checkout', d => {
       { name: 'km', label: t('co.kmOut'), type: 'number', value: c.km, required: true }, { name: 'fuel', label: t('fuel'), type: 'select', options: FUEL(), value: 8 },
       { name: 'note', label: t('co.state'), type: 'textarea', span: true, attrs: '' },
       r.deposit?.amount ? { name: 'deposit', label: t('co.deposit', { a: num(r.deposit.amount), m: t('pay.' + r.deposit.method) }), type: 'checkbox', value: true, span: true } : null,
-      !k.monthly && { type: 'section', label: t('co.secPay', { a: num(total) }) },
-      !k.monthly && { name: 'amount', label: t('pay.amount') + ' (DH)', type: 'number', value: total }, !k.monthly && { name: 'method', label: t('pay.method'), type: 'select', options: METHODS() },
+      !k.monthly && can('r.pay') && { type: 'section', label: t('co.secPay', { a: num(total) }) },
+      !k.monthly && can('r.pay') && { name: 'amount', label: t('pay.amount') + ' (DH)', type: 'number', value: total }, !k.monthly && can('r.pay') && { name: 'method', label: t('pay.method'), type: 'select', options: METHODS() },
       k.monthly && { html: `<div class="note">${t('res.monthly')}</div>` },
     ]) });
 });
@@ -231,8 +238,8 @@ on('checkin', d => {
       { type: 'section', label: t('ci.secFees') },
       { name: 'feeLabel', label: t('ci.feeLabel'), attrs: `placeholder="${t('ci.feePh')}"` }, { name: 'feeAmount', label: t('pay.amount') + ' (DH)', type: 'number' },
       r.deposit?.state === 'held' ? { name: 'depBack', label: t('ci.depBack', { a: num(r.deposit.amount) }), type: 'checkbox', value: true, span: true } : null,
-      !k.monthly && { type: 'section', label: t('ci.secPay') },
-      !k.monthly && { name: 'amount', label: t('ci.payNow') + ' (DH)', type: 'number', value: Math.round(due) }, !k.monthly && { name: 'method', label: t('pay.method'), type: 'select', options: METHODS() },
+      !k.monthly && can('r.pay') && { type: 'section', label: t('ci.secPay') },
+      !k.monthly && can('r.pay') && { name: 'amount', label: t('ci.payNow') + ' (DH)', type: 'number', value: Math.round(due) }, !k.monthly && can('r.pay') && { name: 'method', label: t('pay.method'), type: 'select', options: METHODS() },
     ]) });
 });
 onSubmit('checkin-save', (v, f) => {
@@ -275,7 +282,7 @@ export const contracts = {
 on('contract', d => {
   const r = db.reservations.find(x => x.id === d.id), c = car(r.carId), k = client(r.clientId), s = db.settings, D = x => x.split('-').reverse().join('/');
   openModal({ size: 'lg', title: `${t('contract')} ${esc(r.contract || '')}`, foot: `<button class="btn" data-action="close-modal">${t('close')}</button><button class="btn primary" data-action="print">${icon('print')}${t('print')}</button>`,
-    body: `<div class="doc" dir="ltr"><div class="doc-head"><div><h2>${esc(s.name)}</h2><p>${esc(s.address)}</p><p>${esc(s.phone)} · ${esc(s.email)}</p></div><div style="text-align:right"><h3>Contrat de location</h3><p><b>${esc(r.contract || 'Brouillon')}</b></p><p>Réservation ${esc(r.ref)}</p></div></div>
+    body: `<div class="doc" dir="ltr"><div class="doc-head"><div>${logoImg()}<h2>${esc(s.name)}</h2><p>${esc(s.address)}</p><p>${esc(s.phone)} · ${esc(s.email)}</p></div><div style="text-align:right"><h3>Contrat de location</h3><p><b>${esc(r.contract || 'Brouillon')}</b></p><p>Réservation ${esc(r.ref)}</p></div></div>
     <div class="doc-parties"><div class="doc-box"><h4>Locataire</h4><p><b>${esc(k.name)}</b></p>${k.type === 'company' ? `<p>ICE : ${esc(k.ice)} · RC : ${esc(k.rc)}</p><p>Conducteur : ${esc(r.driver || k.contact)}</p>` : `<p>CIN / Passeport : ${esc(k.cin)}</p><p>Permis : ${esc(k.permis)} (exp. ${D(k.permisExp)})</p>`}<p>${esc(k.phone)} · ${esc(k.city)}</p></div>
       <div class="doc-box"><h4>Véhicule</h4><p><b>${esc(carName(c))}</b> — ${c.year}</p><p>Immatriculation : ${esc(plateText(c))}</p><p>Carburant : ${c.fuel} · Boîte : ${c.gear === 'auto' ? 'automatique' : 'manuelle'}</p><p>Châssis : ${esc(c.vin)}</p></div></div>
     <table><thead><tr><th></th><th>Date</th><th>Lieu</th><th>Kilométrage</th><th>Carburant</th></tr></thead><tbody>
@@ -284,7 +291,7 @@ on('contract', d => {
     <table><thead><tr><th>Désignation</th><th class="end">Qté</th><th class="end">Prix unitaire TTC</th><th class="end">Total TTC</th></tr></thead><tbody>${resLines(r).map(l => `<tr><td>${esc(l.label)}</td><td class="end">${l.qty}</td><td class="end">${money2(l.unit)}</td><td class="end">${money2(l.qty * l.unit)}</td></tr>`).join('')}</tbody></table>
     <div class="doc-tot"><div class="big"><span>Total TTC</span><span>${money2(resTotal(r))}</span></div><div><span>Caution</span><span>${r.deposit?.amount ? money2(r.deposit.amount) + ' (' + r.deposit.method + ')' : 'Sans'}</span></div></div>
     ${r.out?.note ? `<p><b>État au départ :</b> ${esc(r.out.note)}</p>` : ''}
-    <div class="doc-legal"><b>Conditions principales</b><ol><li>Le véhicule est conduit uniquement par le(s) conducteur(s) désigné(s), titulaire(s) d'un permis valide.</li><li>Kilométrage inclus : ${num(s.kmDay)} km par jour. Le véhicule est rendu avec le même niveau de carburant qu'au départ.</li><li>Les amendes et infractions commises pendant la location sont à la charge du locataire.</li><li>Tout retard de restitution est facturé au tarif journalier. La caution est restituée après contrôle du véhicule.</li><li>En cas d'accident, le locataire prévient l'agence immédiatement et établit un constat amiable.</li></ol></div>
+    <div class="doc-legal"><b>Conditions principales</b><ol>${s.terms.map(x => `<li>${esc(x.replace('{km}', num(s.kmDay)))}</li>`).join('')}</ol></div>
     <div class="doc-sign"><div>Signature du locataire<br>« Lu et approuvé »</div><div>Signature et cachet de l'agence</div></div>
-    <p class="doc-legal" style="text-align:center">${esc(s.legal)} — ICE ${esc(s.ice)} — RC ${esc(s.rc)} — IF ${esc(s.idf)} — Patente ${esc(s.patente)}</p></div>` });
+    <p class="doc-legal" style="text-align:center">${esc(s.legal)} — ICE ${esc(s.ice)} — RC ${esc(s.rc)} — IF ${esc(s.idf)} — Patente ${esc(s.patente)}${s.footer ? '<br>' + esc(s.footer) : ''}</p></div>` });
 });

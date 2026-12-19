@@ -1,6 +1,6 @@
 // App shell: sidebar, top bar, routing, global search.
-import { load, db, alerts, car, client, carName, plateText } from './store.js';
-import { t, lang, setLang, icon, esc, on, setRefresh, run, closeModal } from './ui.js';
+import { load, db, save, alerts, car, client, carName, plateText, me, can, signIn, signOut } from './store.js';
+import { t, lang, setLang, icon, esc, on, onSubmit, setRefresh, setReshell, setGuard, run, closeModal, confirmBox, toast, applyTheme, logoImg, initials } from './ui.js';
 import { dashboard, planning, reservations, contracts, S } from './views-ops.js';
 import { fleet, clients, maintenance, fines, S2 } from './views-assets.js';
 import { invoices, payments, settings, S3 } from './views-money.js';
@@ -10,41 +10,68 @@ const NAV = [['nav.g1'], ['tableau', 'grid', 'nav.dashboard'], ['planning', 'cal
   ['nav.g2'], ['flotte', 'car', 'nav.fleet'], ['clients', 'users', 'nav.clients'], ['entretien', 'wrench', 'nav.maintenance'], ['amendes', 'alert', 'nav.fines'],
   ['nav.g3'], ['factures', 'receipt', 'nav.invoices'], ['paiements', 'wallet', 'nav.payments'], ['parametres', 'gear', 'nav.settings']];
 const states = [S, S2, S3];
-const route = () => { const h = location.hash.slice(1); return ROUTES[h] ? h : 'tableau'; };
+const allowed = () => Object.keys(ROUTES).filter(can);
+const route = () => { const h = location.hash.slice(1), ok = allowed(); return ok.includes(h) ? h : ok[0] || 'tableau'; };
+/* actions that need a specific right */
+const GUARD = { 'pay-new': 'r.pay', 'pay-save': 'r.pay', 'car-new': 'r.fleet', 'car-edit': 'r.fleet', 'car-save': 'r.fleet', 'car-maint': 'r.fleet', 'res-cancel': 'r.delete', 'mt-del': 'r.delete', 'client-black': 'r.delete',
+  'inv-new': 'factures', 'inv-save': 'factures', 'inv-export': 'r.finance', 'fine-bill': 'r.pay', 'client-bill': 'r.pay', 'res-bill': 'r.pay' };
+setGuard(name => !GUARD[name] || can(GUARD[name]));
+const MARK = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 19 9 7l3.500 6 2.500-3.500L21.500 19"/></svg>`;
+const langSwitch = () => `<div class="lang" role="group" aria-label="Langue"><button class="${lang === 'fr' ? 'on' : ''}" data-action="lang" data-l="fr">FR</button><button class="${lang === 'ar' ? 'on' : ''}" data-action="lang" data-l="ar">ع</button></div>`;
 
 function navHTML() {
   const al = alerts(), counts = { factures: al.filter(a => a.kind === 'inv').length, entretien: al.filter(a => a.kind === 'car').length, amendes: db.fines.filter(f => f.status === 'todo').length };
   const cur = route();
-  return NAV.map(n => n.length === 1 ? `<div class="nav-group">${t(n[0])}</div>` : `<a href="#${n[0]}" class="${cur === n[0] ? 'on' : ''}" ${cur === n[0] ? 'aria-current="page"' : ''}>${icon(n[1])}<span>${t(n[2])}</span>${counts[n[0]] ? `<span class="count">${counts[n[0]]}</span>` : ''}</a>`).join('');
+  const ok = allowed(), items = NAV.filter((n, i) => n.length === 1 ? NAV.slice(i + 1, NAV.findIndex((x, j) => j > i && x.length === 1) >>> 0).some(x => ok.includes(x[0])) : ok.includes(n[0]));
+  return items.map(n => n.length === 1 ? `<div class="nav-group">${t(n[0])}</div>` : `<a href="#${n[0]}" class="${cur === n[0] ? 'on' : ''}" ${cur === n[0] ? 'aria-current="page"' : ''}>${icon(n[1])}<span>${t(n[2])}</span>${counts[n[0]] ? `<span class="count">${counts[n[0]]}</span>` : ''}</a>`).join('');
 }
+function login(pick) {
+  const users = db.users.filter(u => u.active), u = users.find(x => x.id === pick);
+  document.getElementById('app').innerHTML = `<div class="login"><div class="login-side"><div class="brand" style="padding:0"><span class="brand-mark">${logoImg() || MARK}</span><span><b>${esc(db.settings.name)}</b><span>${t('brand.sub')}</span></span></div>
+      <div><h1>${t('auth.hero')}</h1><p>${t('auth.heroSub')}</p></div><svg class="peaks" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0 120 90 50l60 40 80-80 90 70 70-40 110 60 100-50v70z" fill="#161F42"/></svg></div>
+    <div class="login-main"><div class="login-box"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:22px"><h2>${t('auth.title')}</h2>${langSwitch()}</div><p class="muted" style="margin:0 0 8px">${t('auth.pick')}</p>
+      ${users.map(x => `<button class="user-pick ${x.id === pick ? 'on' : ''}" data-action="login-pick" data-id="${x.id}"><span class="avatar">${esc(initials(x.name))}</span><span><b>${esc(x.name)}</b><small>${t('role.' + x.role)}</small></span>${icon('right', 'flip')}</button>`).join('')}
+      ${u ? `<form data-submit="login" novalidate><input type="hidden" name="id" value="${u.id}"><div class="pin"><input name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="PIN" aria-label="PIN ${esc(u.name)}"><button class="btn primary" style="height:46px">${icon('lock')}${t('auth.enter')}</button></div></form>` : ''}
+      <p class="note" style="margin-top:18px">${t('auth.demo')}</p></div></div></div>`;
+  document.querySelector('.pin input')?.focus();
+}
+on('login-pick', d => login(d.id));
+onSubmit('login', v => { const u = db.users.find(x => x.id === v.id); if (!u || u.pin !== v.pin) { toast(t('auth.wrong')); return; } signIn(u.id); location.hash = ''; shell(); });
+on('user-menu', () => confirmBox(t('auth.switchAsk', { n: me.name }), t('auth.switch'), () => { signOut(); closeModal(true); shell(); }));
+
 function shell() {
+  applyTheme();
+  if (!me) return login();
   document.getElementById('app').innerHTML = `<div class="shell">
-    <aside class="side"><div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 19 9 7l3.500 6 2.500-3.500L21.500 19"/></svg></span><span><b>${esc(db.settings.name)}</b><span>${t('brand.sub')}</span></span></div>
+    <aside class="side"><div class="brand"><span class="brand-mark">${logoImg() || MARK}</span><span><b>${esc(db.settings.name)}</b><span>${t('brand.sub')}</span></span></div>
       <nav class="nav" id="nav" aria-label="${t('nav.main')}">${navHTML()}</nav><div class="side-foot">${t('demo.note')}</div></aside>
     <div class="scrim" data-action="nav-close"></div>
     <div class="main"><header class="top"><button class="icon-btn burger" data-action="nav-open" aria-label="${t('nav.main')}">${icon('menu')}</button>
       <div class="search">${icon('search')}<input id="gsearch" type="search" placeholder="${t('search.ph')}" aria-label="${t('search.ph')}" autocomplete="off"><div class="search-pop" id="gpop" hidden></div></div><span class="sp"></span>
-      <div class="lang" role="group" aria-label="Langue"><button class="${lang === 'fr' ? 'on' : ''}" data-action="lang" data-l="fr">FR</button><button class="${lang === 'ar' ? 'on' : ''}" data-action="lang" data-l="ar">ع</button></div>
-      <button class="btn primary" data-action="res-new" aria-label="${t('act.newRes')}">${icon('plus')}<span>${t('act.newRes')}</span></button></header>
+      ${langSwitch()}
+      <button class="user-chip" data-action="user-menu" aria-label="${t('auth.switch')}"><span class="avatar">${esc(initials(me.name))}</span><span><b>${esc(me.name)}</b><small>${t('role.' + me.role)}</small></span></button>
+      ${can('reservations') ? `<button class="btn primary" data-action="res-new" aria-label="${t('act.newRes')}">${icon('plus')}<span>${t('act.newRes')}</span></button>` : ''}</header>
       <main class="view" id="view"></main></div></div>`;
   view();
 }
 function view() {
   document.getElementById('view').innerHTML = ROUTES[route()].render();
   document.getElementById('nav').innerHTML = navHTML();
+  const tab = document.querySelector('.set-nav .on'); if (tab && innerWidth < 900) tab.parentElement.scrollLeft = tab.offsetLeft - 40;
   document.title = `${t(NAV.find(n => n[0] === route())[2])} — ${db.settings.name}`;
 }
+setReshell(() => shell());
 setRefresh(() => { const g = document.querySelector('.gantt-wrap'), x = g?.scrollLeft; view(); if (g) document.querySelector('.gantt-wrap').scrollLeft = x; });
 
 on('lang', d => { setLang(d.l); shell(); });
 on('nav-open', () => document.body.classList.add('nav-open'));
 on('nav-close', () => document.body.classList.remove('nav-open'));
 on('tab', d => { const s = states.find(x => d.key in x); s[d.key] = d.val; view(); });
-addEventListener('hashchange', () => { document.body.classList.remove('nav-open'); closeModal(true); view(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (!me) return; document.body.classList.remove('nav-open'); closeModal(true); view(); scrollTo(0, 0); });
 
 /* list filters re-draw only the list, so the keyboard focus stays in the field */
 document.addEventListener('input', e => {
-  const k = e.target.dataset?.f; if (!k) return;
+  const k = e.target.dataset?.f; if (!k || !me) return;
   states.find(x => k in x)[k] = e.target.value;
   const v = ROUTES[route()]; if (v.list) document.getElementById('list').innerHTML = v.list();
 });
@@ -59,7 +86,7 @@ document.addEventListener('input', e => {
     ...db.cars.filter(c => hit(carName(c) + ' ' + plateText(c))).slice(0, 4).map(c => ['car-open', c.id, 'car', carName(c), plateText(c)]),
     ...db.clients.filter(c => hit([c.name, c.phone, c.cin, c.ice].join(' '))).slice(0, 4).map(c => ['client-open', c.id, 'users', c.name, c.phone]),
     ...db.reservations.filter(r => hit(r.ref + ' ' + (r.contract || ''))).slice(0, 4).map(r => ['res-open', r.id, 'book', r.ref, `${client(r.clientId)?.name} · ${carName(car(r.carId))}`]),
-    ...db.invoices.filter(i => hit(i.number)).slice(0, 3).map(i => ['inv-open', i.id, 'receipt', i.number, client(i.clientId)?.name]),
+    ...(can('factures') ? db.invoices : []).filter(i => hit(i.number)).slice(0, 3).map(i => ['inv-open', i.id, 'receipt', i.number, client(i.clientId)?.name]),
   ];
   pop.hidden = false;
   pop.innerHTML = out.map(o => `<button data-action="${o[0]}" data-id="${o[1]}">${icon(o[2])}<span>${esc(o[3])}<small>${esc(o[4])}</small></span></button>`).join('') || `<div class="empty" style="padding:18px">${t('search.none')}</div>`;
@@ -67,5 +94,6 @@ document.addEventListener('input', e => {
 document.addEventListener('click', e => { if (!e.target.closest('.search') || e.target.closest('#gpop button')) { const p = document.getElementById('gpop'); if (p) p.hidden = true; } });
 
 load();
-setLang(lang);
+let hadLang = false; try { hadLang = !!localStorage.getItem('atlascar.lang'); } catch (e) {}
+setLang(hadLang ? lang : db.settings.lang || 'fr');
 shell();

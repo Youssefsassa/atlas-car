@@ -23,16 +23,53 @@ export const plateText = c => `${c.plate.n}\u200E-${c.plate.l}\u200E-${c.plate.r
 
 /* ---------- persistence ---------- */
 export function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) { db = JSON.parse(raw); if (db?.v === 1) return; } } catch (e) {}
-  seed();
+  try { const raw = localStorage.getItem(KEY); if (raw) { db = JSON.parse(raw); if (db?.v === 1) { migrate(); restoreUser(); return; } } } catch (e) {}
+  seed(); restoreUser();
 }
+export function importDb(o) { if (o?.v !== 1 || !Array.isArray(o.cars)) return false; db = o; migrate(); save(); return true; }
+
+/* ---------- personalization defaults (added to older saved data too) ---------- */
+export const MODULES = ['tableau', 'planning', 'reservations', 'contrats', 'flotte', 'clients', 'entretien', 'amendes', 'factures', 'paiements', 'parametres'];
+export const RIGHTS = ['r.pay', 'r.discount', 'r.fleet', 'r.finance', 'r.delete'];
+export const ROLES = ['owner', 'manager', 'agent', 'accountant'];
+const DEFAULTS = () => ({
+  color: '#2546DB', logo: '', lang: 'fr', footer: '', prefix: { res: 'RES', inv: 'FAC', ctr: 'CTR' },
+  pickups: ['Agence', 'Aéroport Mohammed V', 'Gare Casa-Voyageurs', 'Hôtel ou domicile du client'],
+  terms: ["Le véhicule est conduit uniquement par le(s) conducteur(s) désigné(s), titulaire(s) d'un permis valide.", "Kilométrage inclus : {km} km par jour. Le véhicule est rendu avec le même niveau de carburant qu'au départ.", 'Les amendes et infractions commises pendant la location sont à la charge du locataire.', 'Tout retard de restitution est facturé au tarif journalier. La caution est restituée après contrôle du véhicule.', "En cas d'accident, le locataire prévient l'agence immédiatement et établit un constat amiable."],
+  wa: {
+    confirm: { fr: 'Bonjour {client}, votre réservation {ref} chez {agency} est confirmée : {car}, du {start} au {end}. Total : {total} DH. Merci de prévoir votre CIN ou passeport et votre permis de conduire.', ar: 'مرحباً {client}، تم تأكيد حجزكم {ref} لدى {agency}: {car} من {start} إلى {end}. المجموع: {total} درهم. المرجو إحضار البطاقة الوطنية أو جواز السفر ورخصة السياقة.' },
+    pickup: { fr: 'Bonjour {client}, votre {car} vous attend le {start} ({pickup}). Réservation {ref}. À bientôt, {agency}.', ar: 'مرحباً {client}، سيارتكم {car} في انتظاركم يوم {start} ({pickup}). الحجز {ref}. إلى اللقاء، {agency}.' },
+    back: { fr: 'Bonjour {client}, petit rappel : le retour de votre {car} est prévu le {end}. Pour prolonger la location, répondez à ce message. {agency}', ar: 'مرحباً {client}، تذكير: إرجاع السيارة {car} مبرمج يوم {end}. لتمديد الكراء، المرجو الرد على هذه الرسالة. {agency}' },
+    invoice: { fr: "Bonjour {client}, la facture {invoice} de {agency} d'un montant de {total} DH présente un solde de {balance} DH, à régler avant le {due}. Merci.", ar: 'مرحباً {client}، الفاتورة {invoice} من {agency} بمبلغ {total} درهم، الباقي {balance} درهم، المرجو الأداء قبل {due}. شكراً.' },
+    thanks: { fr: 'Merci {client} pour votre confiance ! Toute l’équipe {agency} espère vous revoir bientôt.', ar: 'شكراً {client} على ثقتكم! فريق {agency} يتمنى رؤيتكم قريباً.' },
+  },
+  perms: {
+    manager: [...MODULES.filter(m => m !== 'parametres'), ...RIGHTS],
+    agent: ['tableau', 'planning', 'reservations', 'contrats', 'flotte', 'clients', 'amendes', 'r.pay'],
+    accountant: ['tableau', 'contrats', 'clients', 'entretien', 'factures', 'paiements', 'r.pay', 'r.finance'],
+  },
+});
+function migrate() {
+  const d = DEFAULTS();
+  for (const k in d) if (db.settings[k] === undefined) db.settings[k] = d[k];
+  if (!db.users) db.users = [
+    { id: 'u1', name: 'Amine Berrada', role: 'owner', pin: '0000', active: true }, { id: 'u2', name: 'Sara Lahlou', role: 'manager', pin: '0000', active: true },
+    { id: 'u3', name: 'Hamid Ouali', role: 'agent', pin: '0000', active: true }, { id: 'u4', name: 'Khadija Amrani', role: 'accountant', pin: '0000', active: true }];
+}
+
+/* ---------- signed-in user and permissions ---------- */
+export let me = null;
+function restoreUser() { try { me = db.users.find(u => u.id === localStorage.getItem('atlascar.user') && u.active) || null; } catch (e) {} }
+export function signIn(id) { me = db.users.find(u => u.id === id) || null; try { localStorage.setItem('atlascar.user', id); } catch (e) {} log('log.signIn'); save(); }
+export function signOut() { me = null; try { localStorage.removeItem('atlascar.user'); } catch (e) {} }
+export const can = p => !!me && (me.role === 'owner' || (db.settings.perms[me.role] || []).includes(p));
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} }
 export function reset() { seed(); }
-export function log(k, d = '') { db.log.unshift({ at: new Date().toISOString(), k, d }); db.log.length = Math.min(db.log.length, 80); }
+export function log(k, d = '') { db.log.unshift({ at: new Date().toISOString(), k, d, u: me?.name || '' }); db.log.length = Math.min(db.log.length, 80); }
 
 export function ref(seq, prefix, date) {
   db.seq[seq] = (db.seq[seq] || 0) + 1;
-  return `${prefix}-${date.slice(0, 4)}-${String(db.seq[seq]).padStart(4, '0')}`;
+  return `${db.settings.prefix?.[seq] || prefix}-${date.slice(0, 4)}-${String(db.seq[seq]).padStart(4, '0')}`;
 }
 
 /* ---------- reservations ---------- */
@@ -131,6 +168,7 @@ function seed() {
     },
     cars: [], clients: [], reservations: [], invoices: [], payments: [], maintenance: [], fines: [],
   };
+  migrate();
   const C = (brand, model, year, cat, fuel, gear, seats, color, plate, km, rate, price, monthly, docs, x = {}) => db.cars.push({
     id: uid(), brand, model, year, cat, fuel, gear, seats, color, plate: { n: plate[0], l: plate[1], r: plate[2] }, km, rate, price, monthly,
     docs: { assurance: D(docs[0]), vignette: D(docs[1]), visite: D(docs[2]) }, nextServiceKm: km + (x.svc ?? 4200), state: x.state || 'ok', vin: 'VF1' + String(ri(1e13, 9e13)),
@@ -151,11 +189,11 @@ function seed() {
   C('Kia', 'Sportage', 2024, 'suv', 'diesel', 'auto', 5, '#34495E', ['61385', 'ه', '6'], 26900, 850, 410000, 7600, [270, 44, 610]);
 
   const P = (name, phone, city, doc, x = {}) => db.clients.push({ id: uid(), type: 'person', name, phone, email: name.toLowerCase().replace(/[^a-z]+/g, '.') + '@mail.example', city, cin: doc, permis: String(ri(10, 99)) + '/' + ri(100000, 999999), permisExp: D(ri(200, 2500)), nat: 'MA', terms: 0, discount: 0, since: D(-ri(200, 900)), ...x });
-  P('Yassine El Amrani', '+212 661 20 14 55', 'Casablanca', 'BK482916');
+  P('Yassine El Amrani', '+212 661 20 14 55', 'Casablanca', 'BK482916', { lang: 'ar' });
   P('Salma Bennani', '+212 662 78 30 12', 'Rabat', 'A731054');
   P('Karim Tazi', '+212 670 45 88 03', 'Casablanca', 'BE207743');
   P('Nadia Chraibi', '+212 663 11 92 47', 'Marrakech', 'E618320');
-  P('Omar Idrissi', '+212 668 54 06 71', 'Fès', 'C905512');
+  P('Omar Idrissi', '+212 668 54 06 71', 'Fès', 'C905512', { lang: 'ar' });
   P('Sophie Laurent', '+33 6 12 40 55 18', 'Lyon', '19FR48213', { nat: 'FR', note: 'Touriste — passeport' });
   P('Mehdi Ouazzani', '+32 470 22 18 60', 'Bruxelles', 'BJ330871', { nat: 'MA', note: 'MRE — loue chaque été' });
   P('James Carter', '+44 7700 900 142', 'Manchester', '533210784', { nat: 'GB', note: 'Touriste — passeport' });

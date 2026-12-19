@@ -19,7 +19,15 @@ Application web pour une agence de location au Maroc (B2C et B2B), en **françai
 | Paiements | Espèces, carte, chèque, virement, acomptes, cautions détenues |
 | Entretien et dépenses | Historique des coûts par véhicule, échéances à venir |
 | Amendes | Rattachement automatique au client qui avait la voiture, refacturation |
-| Paramètres | Identité légale de l'agence, règles de location, prix des options, journal d'activité |
+| WhatsApp | Boutons d'envoi partout (confirmation, rappel de départ, rappel de retour, relance de facture, remerciement), dans la langue du client |
+| Comptes et rôles | Gérant, responsable d'agence, agent de comptoir, comptable ; droits modifiables rôle par rôle |
+| Paramètres | Logo, couleur, langue, options et tarifs, lieux de remise, numérotation, conditions du contrat, modèles de messages, sauvegarde |
+
+## Comptes de démonstration
+
+Quatre comptes sont créés (un par rôle). Le code PIN de chacun est `0000`.
+
+> Le code PIN de cette version est vérifié dans le navigateur : il sépare les rôles pour la démonstration, mais ce n'est pas une sécurité réelle. Les vrais mots de passe arrivent avec le serveur (étape suivante).
 
 ## Lancer en local
 

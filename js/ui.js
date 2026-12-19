@@ -1,6 +1,6 @@
 // Shared interface helpers: translation, formatting, icons, modals, forms, tables.
 import { DICT } from './i18n.js';
-import { parse, plateText } from './store.js';
+import { db, parse, plateText } from './store.js';
 
 /* ---------- language ---------- */
 let stored = 'fr';
@@ -54,6 +54,8 @@ const I = {
   down: '<path d="M12 3.500v12M7 11l5 5 5-5M4.500 20.500h15"/>', ban: '<circle cx="12" cy="12" r="9"/><path d="M5.700 5.700l12.600 12.600"/>',
   building: '<rect x="4" y="3" width="16" height="18" rx="1.500"/><path d="M9 7.500h.010M15 7.500h.010M9 11.500h.010M15 11.500h.010M10 21v-4h4v4"/>',
   phone: '<path d="M5 3.500h3.500l1.500 4.500-2 1.500a12 12 0 0 0 6.500 6.500l1.500-2 4.500 1.500V19a2 2 0 0 1-2 2A16 16 0 0 1 3 5.500a2 2 0 0 1 2-2z"/>',
+  wa: '<path d="M20.500 11.500a8.500 8.500 0 0 1-12.700 7.400L3.500 20.500l1.600-4.300a8.500 8.500 0 1 1 15.400-4.700z"/><path d="M9.300 8.200c-.300 2.300 2.300 5.800 5.700 6.300l1-1.500-1.800-1-.700.800c-.900-.400-1.700-1.200-2.100-2.100l.800-.700-1-1.800z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.500a8 8 0 0 1 16 0"/>', lock: '<rect x="4.500" y="10.500" width="15" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/>', logout: '<path d="M15 4.500h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>', trash: '<path d="M4 7h16M9 7V4.500h6V7M6.500 7l1 13h9l1-13"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5M4.500 20.500h15"/>',
   mountain: '<path d="M2.500 19.500 9 7l3.500 6 2.500-3.500 6.500 10z"/>',
 };
 export const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
@@ -91,10 +93,15 @@ export function table(cols, rows, { action, empty } = {}) {
 const actions = {}, submits = {};
 export const on = (name, fn) => { actions[name] = fn; };
 export const onSubmit = (name, fn) => { submits[name] = fn; };
-export const run = (name, data = {}, el, e) => actions[name]?.(data, el, e);
+let guard = () => true;
+export const setGuard = f => { guard = f; };
+export const run = (name, data = {}, el, e) => { if (!guard(name)) return toast(t('perm.denied')); return actions[name]?.(data, el, e); };
 let refreshFn = () => {};
 export const setRefresh = fn => { refreshFn = fn; };
 export const refresh = () => refreshFn();
+let reshellFn = () => {};
+export const setReshell = fn => { reshellFn = fn; };
+export const reshell = () => reshellFn();
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-action]');
@@ -110,6 +117,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, name = f.dataset.submit;
+  if (!guard(name)) return toast(t('perm.denied'));
   if (submits[name]) submits[name](readForm(f), f);
 });
 
@@ -173,3 +181,24 @@ export function valid(form) {
   return true;
 }
 export const saveBar = (label = t('save')) => `<button type="button" class="btn" data-action="close-modal">${t('cancel')}</button><button class="btn primary" type="submit">${esc(label)}</button>`;
+
+/* ---------- WhatsApp ---------- */
+export const waNumber = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); else if (d.startsWith('0')) d = '212' + d.slice(1); return d; };
+/* builds a wa.me link from one of the agency's message templates, in the client's language */
+export function waLink(k, key, ctx = {}) {
+  const tpl = db.settings.wa[key] || { fr: '' };
+  const vars = { client: k.contact || k.name, agency: db.settings.name, ...ctx };
+  const text = ((k.lang === 'ar' && tpl.ar) || tpl.fr || '').replace(/\{(\w+)\}/g, (m, x) => vars[x] ?? m);
+  return `https://wa.me/${waNumber(k.phone)}${text ? '?text=' + encodeURIComponent(text).replace(/'/g, '%27') : ''}`;
+}
+export const waBtn = (href, label, cls = '') => `<a class="btn wa ${cls}" href="${href}" target="_blank" rel="noopener">${icon('wa')}${esc(label)}</a>`;
+export const waIcon = (href, label) => `<a class="icon-btn wa" href="${href}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(label)}" title="WhatsApp · ${esc(label)}">${icon('wa')}</a>`;
+
+/* ---------- theme (brand colour chosen by the agency) ---------- */
+const mix = (a, b, w) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - w) + parseInt(b.slice(i, i + 2), 16) * w).toString(16).padStart(2, '0')).join('');
+export function applyTheme(c = db.settings.color) {
+  if (!/^#[0-9a-f]{6}$/i.test(c || '')) c = '#2546DB';
+  const r = document.documentElement.style;
+  r.setProperty('--blue', c); r.setProperty('--blue-d', mix(c, '#000000', .22)); r.setProperty('--blue-soft', mix(c, '#ffffff', .9)); r.setProperty('--blue-mid', mix(c, '#ffffff', .72));
+}
+export const logoImg = (cls = '') => db.settings.logo ? `<img class="${cls}" src="${esc(db.settings.logo)}" alt="${esc(db.settings.name)}">` : '';
